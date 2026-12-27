@@ -33,6 +33,54 @@ pub fn key(file: &Path, provider: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Rejects API keys containing control characters or internal whitespace
+/// (prevents HTTP header injection and malformed Bearer values).
+fn validate_key(raw: &str) -> Result<&str, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(
+            "The cloud model has no key yet. Paste yours in Settings › Assistant.".to_owned(),
+        );
+    }
+    if trimmed
+        .chars()
+        .any(|c| c.is_control() || c.is_ascii_whitespace())
+    {
+        return Err(
+            "The API key contains invalid whitespace or control characters. Copy just the key token."
+                .to_owned(),
+        );
+    }
+    Ok(trimmed)
+}
+
+/// Scrubs `active_key` and common credential prefixes from upstream error
+/// text so provider errors cannot echo secrets into logs or UI messages.
+fn redact_secrets(text: &str, active_key: &str) -> String {
+    let mut cleaned = if !active_key.is_empty() {
+        text.replace(active_key, "[REDACTED]")
+    } else {
+        text.to_owned()
+    };
+    for prefix in ["fai_", "sk-", "gsk_", "AIza", "Bearer "] {
+        let mut out = String::with_capacity(cleaned.len());
+        let mut rest = cleaned.as_str();
+        while let Some(idx) = rest.find(prefix) {
+            out.push_str(&rest[..idx]);
+            out.push_str(prefix);
+            out.push_str("[REDACTED]");
+            let after = &rest[idx + prefix.len()..];
+            let end = after
+                .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';' | ')'))
+                .unwrap_or(after.len());
+            rest = &after[end..];
+        }
+        out.push_str(rest);
+        cleaned = out;
+    }
+    cleaned
+}
+
 /// Keep `key` for `provider` in `file`, or forget it when it is empty. The
 /// file is readable by this user only.
 pub fn set_key(file: &Path, provider: &str, key: &str) -> Result<(), String> {
@@ -45,7 +93,8 @@ pub fn set_key(file: &Path, provider: &str, key: &str) -> Result<(), String> {
     if key.trim().is_empty() {
         keys.remove(provider);
     } else {
-        keys.insert(provider.to_owned(), key.trim().into());
+        let valid = validate_key(key)?;
+        keys.insert(provider.to_owned(), valid.into());
     }
     let failed = |error: std::io::Error| format!("the key was not saved: {error}");
     if let Some(parent) = file.parent() {
@@ -79,6 +128,7 @@ pub struct CloudHttp {
     pub(crate) http: cutlass_download::Http,
     url: String,
     headers: Vec<(String, String)>,
+    secret: String,
 }
 
 impl ChatTransport for CloudHttp {
@@ -89,7 +139,10 @@ impl ChatTransport for CloudHttp {
             .map(|(name, value)| (name.as_str(), value.as_str()))
             .collect();
         let posted = self.http.post(&self.url, &headers, body).map_err(|error| {
-            ModelError::Inner(format!("the cloud model did not answer: {error}"))
+            ModelError::Inner(format!(
+                "the cloud model did not answer: {}",
+                redact_secrets(&error.to_string(), &self.secret)
+            ))
         })?;
         if (200..300).contains(&posted.status) {
             return Ok(posted.body);
@@ -98,12 +151,13 @@ impl ChatTransport for CloudHttp {
         if serde_json::from_str::<serde_json::Value>(&posted.body)
             .is_ok_and(|value| value.get("error").is_some())
         {
-            return Ok(posted.body);
+            return Ok(redact_secrets(&posted.body, &self.secret));
         }
+        let snippet: String = posted.body.chars().take(300).collect();
         Err(ModelError::Inner(format!(
             "the cloud model answered {}: {}",
             posted.status,
-            posted.body.chars().take(300).collect::<String>()
+            redact_secrets(&snippet, &self.secret)
         )))
     }
 }
@@ -141,11 +195,7 @@ impl Model for Cloud {
 /// system prompt.
 pub fn model(settings: &Settings, key: &str, context: &str) -> Result<Cloud, String> {
     let choice = &settings.model;
-    if key.trim().is_empty() {
-        return Err(
-            "The cloud model has no key yet. Paste yours in Settings › Assistant.".to_owned(),
-        );
-    }
+    let clean_key = validate_key(key)?;
     let name = choice.cloud_name.trim();
     if name.is_empty() {
         return Err("Name the cloud model in Settings › Assistant.".to_owned());
@@ -158,9 +208,12 @@ pub fn model(settings: &Settings, key: &str, context: &str) -> Result<Cloud, Str
         } else {
             choice.cloud_url.trim().to_owned()
         };
-        if !url.starts_with("https://") {
+        if !url.starts_with("https://")
+            || url.contains('@')
+            || url.chars().any(|c| c.is_control() || c.is_ascii_whitespace())
+        {
             return Err(format!(
-                "The cloud address must start with https://, not {url}"
+                "The cloud address must be a clean https:// URL without embedded credentials, not {url}"
             ));
         }
         let transport = CloudHttp {
@@ -168,8 +221,9 @@ pub fn model(settings: &Settings, key: &str, context: &str) -> Result<Cloud, Str
             url,
             headers: vec![
                 json,
-                ("Authorization".to_owned(), format!("Bearer {}", key.trim())),
+                ("Authorization".to_owned(), format!("Bearer {clean_key}")),
             ],
+            secret: clean_key.to_owned(),
         };
         return Ok(Cloud::Chat(
             ChatModel::new(transport, name).with_context(context),
@@ -177,7 +231,7 @@ pub fn model(settings: &Settings, key: &str, context: &str) -> Result<Cloud, Str
     }
     let mut headers = vec![
         json,
-        ("x-api-key".to_owned(), key.trim().to_owned()),
+        ("x-api-key".to_owned(), clean_key.to_owned()),
         (
             "anthropic-version".to_owned(),
             cutlass_agent::ANTHROPIC_VERSION.to_owned(),
@@ -193,6 +247,7 @@ pub fn model(settings: &Settings, key: &str, context: &str) -> Result<Cloud, Str
         http,
         url: cutlass_agent::ANTHROPIC_URL.to_owned(),
         headers,
+        secret: clean_key.to_owned(),
     };
     Ok(Cloud::Claude(
         ClaudeModel::new(transport, name).with_context(context),
@@ -328,6 +383,7 @@ mod tests {
                 ),
                 ("Content-Type".to_owned(), "application/json".to_owned()),
             ],
+            secret: "sk-test".to_owned(),
         };
         let mut model = cutlass_agent::ClaudeModel::new(transport, "claude-opus-5-5");
         let completion = model
@@ -361,6 +417,7 @@ mod tests {
                 http: cutlass_download::Http::new(),
                 url: "http://127.0.0.1:1/v1/messages".to_owned(),
                 headers: Vec::new(),
+                secret: String::new(),
             };
             http.post("{}").unwrap_err()
         });
@@ -414,5 +471,37 @@ mod tests {
                 .any(|call| call.name == "draft.query"),
             "{completion:?}"
         );
+    }
+
+    #[test]
+    fn key_validation_blocks_injection_and_whitespace() {
+        assert!(super::validate_key("fai_abc123").is_ok());
+        assert!(super::validate_key("sk-test\r\nX-Evil: 1").is_err());
+        assert!(super::validate_key("sk-with space").is_err());
+        assert!(super::validate_key("   ").is_err());
+    }
+
+    #[test]
+    fn redact_secrets_scrubs_active_key_and_known_prefixes() {
+        let out = super::redact_secrets(
+            "bad auth Bearer secret_token_99 and fai_abc123 and sk-xyz999",
+            "custom_raw_key_77",
+        );
+        assert!(!out.contains("secret_token_99"), "{out}");
+        assert!(!out.contains("fai_abc123"), "{out}");
+        assert!(!out.contains("sk-xyz999"), "{out}");
+        let raw = super::redact_secrets("echo custom_raw_key_77 failed", "custom_raw_key_77");
+        assert!(!raw.contains("custom_raw_key_77"), "{raw}");
+        assert!(raw.contains("[REDACTED]"), "{raw}");
+    }
+
+    #[test]
+    fn cloud_url_rejects_embedded_credentials() {
+        let mut settings = cutlass_settings::Settings::default();
+        settings.model.cloud = true;
+        settings.model.cloud_provider = cutlass_settings::ModelChoice::OPENAI.to_owned();
+        settings.model.cloud_name = "auto/coding:free".to_owned();
+        settings.model.cloud_url = "https://user:pass@evil.example.com/v1".to_owned();
+        assert!(super::model(&settings, "fai_ok123", "").is_err());
     }
 }
