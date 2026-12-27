@@ -501,9 +501,9 @@ ACTIVE SKILL: Short-form reel (vertical 9:16 social cut)
             ?: EditOutcome(false, null, "Editor timed out applying edit")
     }
 
-    private fun jsonOk(vararg pairs: Pair<String, Any>): String = JSONObject().apply {
+    private fun jsonOk(vararg pairs: Pair<String, Any?>): String = JSONObject().apply {
         put("ok", true)
-        for ((k, v) in pairs) put(k, v)
+        for ((k, v) in pairs) put(k, v ?: JSONObject.NULL)
     }.toString()
 
     private fun errExec(message: String): ToolExec = ToolExec(
