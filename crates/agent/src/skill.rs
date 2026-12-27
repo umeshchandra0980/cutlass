@@ -84,15 +84,16 @@ impl Skill {
 }
 
 impl SkillLibrary {
-    /// The five skills that ship with the app.
+    /// The six skills that ship with the app.
     #[must_use]
     pub fn bundled() -> Self {
-        const TEXTS: [&str; 5] = [
+        const TEXTS: [&str; 6] = [
             include_str!("../skills/remove-pauses/SKILL.md"),
             include_str!("../skills/motion-graphics/SKILL.md"),
             include_str!("../skills/product-demo/SKILL.md"),
             include_str!("../skills/captions/SKILL.md"),
             include_str!("../skills/project-setup/SKILL.md"),
+            include_str!("../skills/short-form-reel/SKILL.md"),
         ];
         let mut skills = Vec::with_capacity(TEXTS.len());
         for text in TEXTS {
@@ -487,7 +488,7 @@ mod tests {
     }
 
     #[test]
-    fn five_bundled_skills_are_data() {
+    fn six_bundled_skills_are_data() {
         let library = SkillLibrary::bundled();
         let titles: Vec<&str> = library
             .skills
@@ -502,6 +503,7 @@ mod tests {
                 "Product demo",
                 "Captions",
                 "Project setup",
+                "Short-form reel",
             ]
         );
         assert_eq!(

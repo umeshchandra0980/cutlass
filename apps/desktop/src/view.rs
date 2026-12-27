@@ -2650,11 +2650,26 @@ fn cloud_settings(
         });
     });
     if model.cloud_provider == ModelChoice::OPENAI {
+        choice_row(ui, "Preset", |ui| {
+            if ui
+                .add(ui::Button::new("Use FreeAI (BYOK)").text_size(12.0))
+                .clicked()
+            {
+                "https://www.freeai.com/api/v1/chat/completions".clone_into(&mut model.cloud_url);
+                "auto/coding:free".clone_into(&mut model.cloud_name);
+            }
+        });
         choice_row(ui, "Address", |ui| {
             ui::Field::new(&mut model.cloud_url)
                 .hint(cutlass_settings::OPENAI_CHAT_URL)
                 .show(ui);
         });
+        if model.cloud_url.contains("freeai.com") {
+            settings_hint(
+                ui,
+                "FreeAI BYOK: create your own token at freeai.com/settings/api. FreeAI providers may train on inputs — do not send private footage.",
+            );
+        }
     }
     choice_row(ui, "Model", |ui| {
         ui::Field::new(&mut model.cloud_name)
