@@ -185,6 +185,7 @@ fun EditorScreen(project: ProjectSummary, home: () -> Unit) {
     // The bar a tool on the selected clip's bar opened, such as Sound.
     var clipBar by remember { mutableStateOf<ToolBar?>(null) }
     var exporting by remember { mutableStateOf(false) }
+    var assisting by remember { mutableStateOf(false) }
     var fullScreen by remember { mutableStateOf(false) }
     var covering by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -279,6 +280,23 @@ fun EditorScreen(project: ProjectSummary, home: () -> Unit) {
                 },
                 trailing = {
                     val enabled = model.hasClips && !model.isOpening
+                    Text(
+                        "AI",
+                        color = Palette.text,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        modifier = Modifier
+                            .alpha(if (model.isOpening) 0.4f else 1f)
+                            .padding(end = 6.dp)
+                            .height(30.dp)
+                            .background(Palette.raised, CircleShape)
+                            .clickable(role = Role.Button, enabled = !model.isOpening) {
+                                model.pause()
+                                assisting = true
+                            }
+                            .wrapContentHeight()
+                            .padding(horizontal = 11.dp),
+                    )
                     Text(
                         "Export",
                         color = Palette.buttonInk,
@@ -384,6 +402,9 @@ fun EditorScreen(project: ProjectSummary, home: () -> Unit) {
     AIModelQuestion(model)
     if (exporting) {
         ExportSheet(model = model, name = project.name, onDismiss = { exporting = false })
+    }
+    if (assisting) {
+        AssistantSheet(model = model, onDismiss = { assisting = false })
     }
     if (fullScreen) {
         FullScreenPreview(model) { fullScreen = false }
