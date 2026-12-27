@@ -711,7 +711,7 @@ mod tests {
         assert!(error.to_string().contains("refused"));
         assert!(approver.saw_external);
         assert!(!missing.path.exists());
-        assert_eq!(library.skills.len(), 5);
+        assert_eq!(library.skills.len(), 6);
         assert!(library.load("gather ocean debris").is_none());
     }
 
@@ -777,7 +777,7 @@ mod tests {
             .add_outside(&broken.path, &mut approver, false)
             .unwrap_err();
         assert!(matches!(error, SkillError::Invalid { .. }));
-        assert_eq!(library.skills.len(), 5);
+        assert_eq!(library.skills.len(), 6);
         assert!(library.load("Broken").is_none());
     }
 
@@ -818,7 +818,7 @@ mod tests {
             },
         ];
         let library = SkillLibrary::bundled().with_folders(&folders);
-        assert_eq!(library.skills().len(), 7);
+        assert_eq!(library.skills().len(), 8);
         let intro = library.load("open my shop video with the logo").unwrap();
         assert_eq!(intro.title, "Shop intro");
         assert!(intro.allowed_tools.is_empty());

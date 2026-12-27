@@ -71,7 +71,7 @@ fn redact_secrets(text: &str, active_key: &str) -> String {
             out.push_str("[REDACTED]");
             let after = &rest[idx + prefix.len()..];
             let end = after
-                .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';' | ')'))
+                .find(|c: char| c.is_whitespace() || is_secret_delim(c))
                 .unwrap_or(after.len());
             rest = &after[end..];
         }
@@ -79,6 +79,10 @@ fn redact_secrets(text: &str, active_key: &str) -> String {
         cleaned = out;
     }
     cleaned
+}
+
+fn is_secret_delim(c: char) -> bool {
+    matches!(c, '"' | '\'' | ',' | ';' | ')' | '}' | ']' | ':')
 }
 
 /// Keep `key` for `provider` in `file`, or forget it when it is empty. The
@@ -210,7 +214,9 @@ pub fn model(settings: &Settings, key: &str, context: &str) -> Result<Cloud, Str
         };
         if !url.starts_with("https://")
             || url.contains('@')
-            || url.chars().any(|c| c.is_control() || c.is_ascii_whitespace())
+            || url
+                .chars()
+                .any(|c| c.is_control() || c.is_ascii_whitespace())
         {
             return Err(format!(
                 "The cloud address must be a clean https:// URL without embedded credentials, not {url}"
