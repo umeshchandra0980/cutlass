@@ -24,7 +24,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.scytheralpha.cutlassapp"
+        applicationId = "com.framecut.videoeditor"
         minSdk = 28
         targetSdk = 36
         versionCode = workspaceVersionCode

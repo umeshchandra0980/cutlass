@@ -676,7 +676,7 @@ private fun removeExportFolder(folder: File) {
 private fun exportFileNamed(folder: File, name: String): File {
     val kept = name.filter { it.isLetterOrDigit() || it == ' ' || it == '-' }.trim()
     folder.mkdirs()
-    return File(folder, (kept.ifEmpty { "Cutlass" }) + ".mp4")
+    return File(folder, (kept.ifEmpty { "Framecut" }) + ".mp4")
 }
 
 /**
@@ -785,7 +785,7 @@ private fun saveExportToMediaStore(context: Context, file: File): ExportSheetSav
 private fun saveExportToMoviesFolder(context: Context, file: File): ExportSheetSave = try {
     @Suppress("DEPRECATION")
     val movies = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
-    val folder = File(movies, "Cutlass").apply { mkdirs() }
+    val folder = File(movies, "Framecut").apply { mkdirs() }
     var target = File(folder, file.name)
     var count = 2
     while (target.exists()) {
