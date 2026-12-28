@@ -544,6 +544,11 @@ pub enum DraftError {
         /// The id that was sent again.
         id: String,
     },
+    /// Removing clips would leave the main track completely empty.
+    MainTrackWipe {
+        /// How many clips the main track held before the refused combo.
+        before: usize,
+    },
 }
 
 impl fmt::Display for DraftError {
@@ -594,6 +599,11 @@ impl fmt::Display for DraftError {
                 formatter,
                 "request id {id} already committed a different combo, so nothing was written; \
                  give each new combo a new request id"
+            ),
+            Self::MainTrackWipe { before } => write!(
+                formatter,
+                "refused: this edit would remove every clip on main ({before} before, 0 after). \
+                 Use trim or split instead of removing the whole main track. The draft is unchanged"
             ),
             Self::UnnamedFailure => write!(
                 formatter,
@@ -927,6 +937,18 @@ impl DraftTools {
     }
 
     fn commit(&mut self, expected: u64, requests: &[Request]) -> Result<ApplyResult, DraftError> {
+        let main_before = main_segment_count(self.session.draft());
+        if expected == self.session.revision()
+            && main_before > 0
+            && requests.iter().any(is_remove)
+        {
+            let mut probe = self.session.clone();
+            if probe.apply(expected, requests).is_ok() && main_segment_count(probe.draft()) == 0 {
+                return Err(DraftError::MainTrackWipe {
+                    before: main_before,
+                });
+            }
+        }
         // Only a follow-up needs the draft as it was.
         let before = self
             .follow_up
@@ -948,15 +970,69 @@ impl DraftTools {
                 {
                     revision = next;
                 }
+                let mut all_notes = notes(self.session.draft(), requests);
+                if let Some(summary) = main_segments_note(self.session.draft(), requests) {
+                    all_notes.push(summary);
+                }
                 Ok(ApplyResult {
                     revision,
                     committed: !requests.is_empty(),
-                    notes: notes(self.session.draft(), requests),
+                    notes: all_notes,
                 })
             }
             Err(error) => Err(explain(&self.session, expected, requests, error)),
         }
     }
+}
+
+fn is_remove(request: &Request) -> bool {
+    matches!(request, Request::Remove { .. } | Request::RemoveTrack { .. })
+}
+
+fn main_segment_count(draft: &Draft) -> usize {
+    draft
+        .tracks
+        .iter()
+        .find(|track| track.is_main())
+        .map_or(0, |track| track.segments.len())
+}
+
+/// Echo live `main` clip IDs and microsecond ranges after topology edits so
+/// callers never keep using stale IDs like `seg-1` after a split or replace.
+fn main_segments_note(draft: &Draft, requests: &[Request]) -> Option<String> {
+    let touches_clips = requests.iter().any(|request| {
+        matches!(
+            request,
+            Request::Split { .. }
+                | Request::Remove { .. }
+                | Request::Place { .. }
+                | Request::Move { .. }
+                | Request::Trim { .. }
+                | Request::RemoveTrack { .. }
+        )
+    });
+    if !touches_clips {
+        return None;
+    }
+    let main = draft.tracks.iter().find(|track| track.is_main())?;
+    let mut parts: Vec<String> = main
+        .segments
+        .iter()
+        .take(12)
+        .map(|segment| {
+            format!(
+                "{}@{}+{}",
+                segment.id, segment.target.start.0, segment.target.duration.0
+            )
+        })
+        .collect();
+    if main.segments.len() > 12 {
+        parts.push(format!("and {} more", main.segments.len() - 12));
+    }
+    Some(format!(
+        "main segments now (use these IDs and the new revision above): {}",
+        parts.join(", ")
+    ))
 }
 
 /// The stable name of one session request.

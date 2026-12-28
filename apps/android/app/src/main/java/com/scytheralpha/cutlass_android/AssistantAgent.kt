@@ -50,13 +50,16 @@ Never invent clip IDs, filter IDs, or effect IDs — use only values returned by
 If a tool returns an error or refused notice, explain it clearly and stop rather than looping."""
 
     private const val SHORT_FORM_REEL_SKILL = """
-ACTIVE SKILL: Short-form reel (vertical 9:16 social cut)
+ACTIVE SKILL: Short-form reel (full peak-edit vertical cut, inspired by OpenFilm film + sound workflows)
+- NEVER split a clip into equal math thirds (duration / 3) and NEVER delete the only clip on main.
 - Inspect the timeline first with inspect_project.
-- Prefer 9:16 aspect ratio (set_ratio "9:16") when turning a horizontal clip into a Reel/Short/TikTok unless the user says otherwise.
-- Keep pacing tight: split dead air or slow intros, keep the strongest hook inside the first 2 seconds (0 to 2000000 us).
-- Add a punchy short hook title (2 to 5 words) at 0 us via add_text when asked for a hook or title.
-- Trigger auto_captions when the user asks for captions/subtitles on spoken clips.
-- Keep every edit minimal and summarize exact changes in plain bullets."""
+- Make a COMPLETE edit, not just 2 splits:
+  1. Switch to 9:16 vertical ratio (set_ratio "9:16") unless told otherwise.
+  2. Tighten pacing with trim_clip / split_clip and subtle speed shifts (e.g. 1.05x–1.15x on energetic beats).
+  3. Add a crisp 2–5 word hook title at 0 us via add_text.
+  4. Apply 1 tasteful filter from inspect_project.sample_filters via pick_filter (never invent IDs).
+  5. Trigger auto_captions when the user wants captions/subtitles on spoken clips.
+- Summarize every edit clearly in plain bullets so the user can tweak or Undo."""
 
     data class RunResult(
         val reply: String,

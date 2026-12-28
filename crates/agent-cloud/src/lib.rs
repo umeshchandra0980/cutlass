@@ -207,11 +207,14 @@ pub fn model(settings: &Settings, key: &str, context: &str) -> Result<Cloud, Str
     let http = cutlass_download::Http::patient(ANSWER_WITHIN);
     let json = ("Content-Type".to_owned(), "application/json".to_owned());
     if choice.cloud_provider == ModelChoice::OPENAI {
-        let url = if choice.cloud_url.trim().is_empty() {
+        let mut url = if choice.cloud_url.trim().is_empty() {
             cutlass_settings::OPENAI_CHAT_URL.to_owned()
         } else {
             choice.cloud_url.trim().to_owned()
         };
+        if url.ends_with("/v1") || url.ends_with("/v1/") {
+            url = format!("{}/chat/completions", url.trim_end_matches('/'));
+        }
         if !url.starts_with("https://")
             || url.contains('@')
             || url
